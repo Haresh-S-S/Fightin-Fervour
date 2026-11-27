@@ -45,7 +45,7 @@ const ONLINE = (() => {
     _socket = io(SERVER_URL, {
       transports: ['websocket', 'polling'],
       reconnection: false,
-      timeout: 8000,
+      timeout: 60000,
     });
 
     _socket.on('connect_error', (err) => {
@@ -128,6 +128,11 @@ const ONLINE = (() => {
     }
   }
 
+  function wakeServer() {
+    if (typeof fetch !== 'function') return;
+    fetch(`${SERVER_URL}/health`, { mode: 'cors' }).catch(() => {});
+  }
+
   // ── Event subscriptions ───────────────────────────────────────
   function _on(event, cb) {
     const s = _ensureConnected();
@@ -161,6 +166,7 @@ const ONLINE = (() => {
     sendStateSync,
     sendRematch,
     disconnect,
+    wakeServer,
     onRoomJoined,
     onRoomNotFound,
     onRoomFull,

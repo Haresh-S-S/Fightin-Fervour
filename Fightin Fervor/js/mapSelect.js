@@ -81,6 +81,7 @@ const MS = (() => {
 
   // Saved args for after both confirm
   let _p1Key, _p2Key, _difficulty;
+  let _onSelectCallback = null;
 
   // ── DOM refs ────────────────────────────────────────────────
   const overlay      = document.getElementById('mapSelectOverlay');
@@ -115,14 +116,14 @@ const MS = (() => {
       card.appendChild(label);
 
       card.addEventListener('click', () => {
-        // Click counts as P1 hover + confirm
+        // Click counts as P1 hover + confirm (and auto-confirms in SP mode)
         if (!p1Confirmed) {
           p1MapIndex = i;
-          p2MapIndex = i;  // keep them in sync on click
+          if (isSPMode) p2MapIndex = i;
           updateHighlights();
           updatePreview(i);
+          updatePickLabels();
           confirmMap(1);
-          if (!isSPMode) confirmMap(2);
         }
       });
 
@@ -198,7 +199,11 @@ const MS = (() => {
       // Brief flash before hiding
       setTimeout(() => {
         close();
-        if (typeof startMatch === 'function') {
+        if (typeof _onSelectCallback === 'function') {
+          const cb = _onSelectCallback;
+          _onSelectCallback = null;
+          cb(chosen.file, chosen.showShop, chosen.music);
+        } else if (typeof startMatch === 'function') {
           startMatch(_p1Key, _p2Key, _difficulty, chosen.file, chosen.showShop, chosen.music);
         }
       }, 500);
@@ -266,11 +271,12 @@ const MS = (() => {
   }
 
   // ── Public: open the map select screen ───────────────────────
-  function show(p1Key, p2Key, difficulty) {
-    _p1Key      = p1Key;
-    _p2Key      = p2Key;
-    _difficulty = difficulty;
-    isSPMode    = (difficulty !== null && difficulty !== undefined);
+  function show(p1Key, p2Key, difficulty, onSelect = null) {
+    _p1Key            = p1Key;
+    _p2Key            = p2Key;
+    _difficulty       = difficulty;
+    _onSelectCallback = onSelect;
+    isSPMode          = (difficulty !== null && difficulty !== undefined) || (typeof onSelect === 'function');
 
     p1MapIndex  = 0;
     p2MapIndex  = 0;

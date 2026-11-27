@@ -365,8 +365,12 @@ const CS = (() => {
         p2ReadyEl.style.display = p2Confirmed ? 'block' : 'none';
       }
 
-      if (p1Confirmed && p2Confirmed && onlinePlayerRole === 'host') {
-        setTimeout(startGame, 700);
+      if (p1Confirmed && p2Confirmed && isOnlineMode) {
+        if (onlinePlayerRole === 'host') {
+          setTimeout(startGame, 700);
+        } else {
+          document.getElementById('csTitle').textContent = 'HOST IS SELECTING STAGE...';
+        }
       }
     });
   }
@@ -476,6 +480,18 @@ const CS = (() => {
     if (p2Av && p2Data.avatarFile) p2Av.src = p2Data.basePath + p2Data.avatarFile;
 
     if (isOnlineMode) {
+      if (typeof MS !== 'undefined') {
+        MS.show(p1Key, p2Key, null, (mapPath, mapShop, mapMus) => {
+          if (typeof ONLINE !== 'undefined') {
+            ONLINE.sendCharSelect(p1Key, p2Key, mapPath, mapShop, mapMus);
+          }
+          if (typeof window.startOnlineMatch === 'function') {
+            window.startOnlineMatch(p1Key, p2Key, mapPath, mapShop, mapMus);
+          }
+        });
+        return;
+      }
+
       const mapPath = (typeof chosenMapPath !== 'undefined' && chosenMapPath) ? chosenMapPath : './images/background.png';
       const mapShop = (typeof chosenMapShowShop !== 'undefined') ? chosenMapShowShop : true;
       const mapMus  = (typeof chosenMapMusic !== 'undefined' && chosenMapMusic) ? chosenMapMusic : './BackgroundMusic/OakForest.m4a';

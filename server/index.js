@@ -26,8 +26,34 @@ app.use(express.static(staticDir));
 // Health check endpoint (Railway / Render need this)
 app.get('/health', (req, res) => res.json({ status: 'ok', rooms: rooms.size }));
 
-// rooms: Map<string, { host: string, guest: string|null, hostRematch: boolean, guestRematch: boolean }>
+// rooms: Map<string, { host: string, guest: string|null, hostRematch: boolean, guestRematch: boolean, createdAt: number }>
 const rooms = new Map();
+
+// Prune abandoned waiting rooms older than 30 minutes
+const ROOM_IDLE_TTL_MS = 30 * 60 * 1000;
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    if (!room.guest && now - room.createdAt > ROOM_IDLE_TTL_MS) {
+      rooms.delete(code);
+      console.log(`[room] ${code} expired (idle)`);
+    }
+  }
+}, 5 * 60 * 1000).unref();
+
+function leaveCurrentRoom(socket) {
+  const prevCode = socket.roomCode;
+  if (!prevCode) return;
+  socket.leave(prevCode);
+  const prevRoom = rooms.get(prevCode);
+  if (prevRoom) {
+    socket.to(prevCode).emit('opponent_disconnected');
+    rooms.delete(prevCode);
+    console.log(`[room] ${prevCode} deleted (left by ${socket.id})`);
+  }
+  socket.roomCode = null;
+  socket.role = null;
+}
 
 // Generate a random 4-char room code (uppercase letters)
 function generateCode() {
@@ -46,12 +72,14 @@ io.on('connection', (socket) => {
 
   // ── Create room ──────────────────────────────────────────────
   socket.on('create_room', () => {
+    leaveCurrentRoom(socket);
     const code = generateCode();
     rooms.set(code, {
       host: socket.id,
       guest: null,
       hostRematch: false,
       guestRematch: false,
+      createdAt: Date.now(),
     });
     socket.join(code);
     socket.roomCode = code;
@@ -73,11 +101,15 @@ io.on('connection', (socket) => {
       socket.emit('room_not_found', { roomCode: code });
       return;
     }
+    if (room.host === socket.id || room.guest === socket.id) {
+      return;
+    }
     if (room.guest) {
       socket.emit('room_full', { roomCode: code });
       return;
     }
 
+    leaveCurrentRoom(socket);
     room.guest    = socket.id;
     socket.join(code);
     socket.roomCode = code;

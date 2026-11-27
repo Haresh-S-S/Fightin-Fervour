@@ -589,6 +589,7 @@ function processHit(attacker, target, healthBarId, ghostWhich, isHeavy) {
       isHeavy: isHeavy,
       wasBlocked: wasBlocked,
       inKnockdown: !!target.inKnockdown,
+      displayCombo: target.displayCombo || 0,
       targetHealth: target.health,
       attackerHealth: attacker.health,
       hitstopFrames: isHeavy ? 10 : 6,
@@ -918,14 +919,12 @@ function animate() {
     }
 
     if ((enemy.health <= 0 || player.health <= 0) && animating) {
-      animating = false;
-      clearTimeout(timerID);
-      waitForDeathThenEnd();
+      triggerDeathAndVictorySequence();
     }
 
   } else {
     // ── Local 2P movement ─────────────────────────────────
-    if (!enemy.stunFrames && !enemy.isStaggered) {
+    if (!enemy.stunFrames && !enemy.isStaggered && !enemy.dead && !enemy.isDying && !enemy.isVictory && !inDeathOrVictoryPhase) {
       if ((keys.k.pressed || keys.ArrowDown.pressed) && enemy.isGrounded && !enemy.isAttacking) {
         enemy.startBlock();
       } else {
@@ -973,9 +972,7 @@ function animate() {
     }
 
     if ((enemy.health <= 0 || player.health <= 0) && animating) {
-      animating = false;
-      clearTimeout(timerID);
-      waitForDeathThenEnd();
+      triggerDeathAndVictorySequence();
     }
   }
 } // end animate()
@@ -1016,6 +1013,11 @@ function applyRemoteHit(hit) {
   }
 
   attacker.hitstopFrames = hit.hitstopFrames || (hit.isHeavy ? 10 : 6);
+  target.inKnockdown = !!hit.inKnockdown;
+  if (typeof hit.displayCombo === 'number' && hit.displayCombo > 0) {
+    target.displayCombo = hit.displayCombo;
+    target.displayComboTimer = 90;
+  }
 
   if (hit.target === 'p1') {
     player.health = hit.targetHealth;
@@ -1090,6 +1092,7 @@ function handleGuestStateSync(state) {
     player.velocity.y = p1.vy;
     player.facing     = p1.f;
     player.health     = p1.h;
+    player.isBlocking = !!p1.b;
 
     if (p1.vic) {
       if (!player.isVictory) player.forceVictory();
@@ -1097,8 +1100,10 @@ function handleGuestStateSync(state) {
     } else if (p1.dying) {
       if (!player.isDying && !player.dead) player.forceDeath();
       if (typeof p1.fr === 'number') player.framescurrent = p1.fr;
-    } else if (p1.anim && getFighterSprite(player) !== p1.anim && !player.isVictory && !player.isDying && !player.dead) {
-      player.switchSprite(p1.anim);
+    } else if (p1.anim && !player.isVictory && !player.isDying && !player.dead) {
+      if (getFighterSprite(player) !== p1.anim) {
+        player.switchSprite(p1.anim);
+      }
       if (typeof p1.fr === 'number') player.framescurrent = p1.fr;
     }
     if (p1.dead) {
@@ -1119,7 +1124,8 @@ function handleGuestStateSync(state) {
     if (p2.dying || enemy.inKnockdown) {
       enemy.position.y = p2.y;
     }
-    enemy.health = p2.h;
+    enemy.health     = p2.h;
+    enemy.isBlocking = !!p2.b;
 
     if (p2.vic) {
       if (!enemy.isVictory) enemy.forceVictory();
@@ -1127,8 +1133,10 @@ function handleGuestStateSync(state) {
     } else if (p2.dying) {
       if (!enemy.isDying && !enemy.dead) enemy.forceDeath();
       if (typeof p2.fr === 'number') enemy.framescurrent = p2.fr;
-    } else if (p2.anim && getFighterSprite(enemy) !== p2.anim && !enemy.isVictory && !enemy.isDying && !enemy.dead) {
-      enemy.switchSprite(p2.anim);
+    } else if (p2.anim && !enemy.isVictory && !enemy.isDying && !enemy.dead) {
+      if (getFighterSprite(enemy) !== p2.anim) {
+        enemy.switchSprite(p2.anim);
+      }
       if (typeof p2.fr === 'number') enemy.framescurrent = p2.fr;
     }
     if (p2.dead) {
@@ -1227,8 +1235,10 @@ function startVictoryPhase() {
     winnerFighter.forceVictory();
     waitForVictoryThenResult();
   } else {
-    // No winner or no victory sprite — go straight to result
-    setTimeout(handleRoundEnd, 200);
+    // No winner or no victory sprite — go straight to result (host-authoritative in online mode)
+    if (!isOnline || onlineRole === 'host') {
+      setTimeout(handleRoundEnd, 200);
+    }
   }
 }
 
@@ -1247,8 +1257,8 @@ function waitForVictoryThenResult() {
   if (!victoryDone) {
     _drawFrame();
     requestAnimationFrame(waitForVictoryThenResult);
-  } else {
-    // Victory animation finished — brief pause then show result
+  } else if (!isOnline || onlineRole === 'host') {
+    // Victory animation finished — brief pause then show result (host-authoritative in online mode)
     setTimeout(handleRoundEnd, 400);
   }
 }
@@ -1323,6 +1333,9 @@ window.addEventListener('keydown', (event) => {
     if (matchEl && matchEl.style.display === 'flex') {
       if (typeof Announcer !== 'undefined') Announcer.stop();
       hideAllResults();
+      if (isOnline && typeof ONLINE !== 'undefined') {
+        ONLINE.disconnect();
+      }
       isOnline   = false;
       onlineRole = null;
       isSinglePlayer = false;
@@ -1603,6 +1616,9 @@ function showOnlineMenu() {
   onlineWaitStep.style.display  = 'none';
   setOnlineStatus('');
   roomCodeInput.value = '';
+  if (typeof ONLINE !== 'undefined' && ONLINE.wakeServer) {
+    ONLINE.wakeServer();
+  }
 }
 
 function hideOnlineMenu() {
@@ -1724,7 +1740,7 @@ function setupOnlineListeners() {
 
 // Wire up Create Room button
 document.getElementById('createRoomBtn').addEventListener('click', () => {
-  setOnlineStatus('Creating room…');
+  setOnlineStatus('Connecting to server (may take up to 50s if waking up)…');
   setupOnlineListeners();
   ONLINE.createRoom();
 });
@@ -1736,7 +1752,7 @@ document.getElementById('joinRoomBtn').addEventListener('click', () => {
     setOnlineStatus('Enter a 4-letter room code.', 'error');
     return;
   }
-  setOnlineStatus('Joining room…');
+  setOnlineStatus('Connecting to server (may take up to 50s if waking up)…');
   setupOnlineListeners();
   ONLINE.joinRoom(code);
 });
@@ -1843,7 +1859,7 @@ if (bgmBtn) {
   });
 }
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'p' || e.key === 'P') {
+  if (e.key === 'o' || e.key === 'O') {
     if (typeof BGM !== 'undefined') BGM.toggleMute();
   }
 });
